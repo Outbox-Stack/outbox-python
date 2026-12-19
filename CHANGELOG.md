@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+Adds WhatsApp. This release also includes everything in 0.3.0, which was never published to PyPI.
+
+- New `outbox.whatsapp` (class `WhatsApp`): `send_template`, `send_reply`, `list_messages`, `list_connections`, `get_connection`, `connect`, `disconnect`, `create_onboarding_link`, `create_template`, `list_templates_page`, `list_templates` and `iter_templates`.
+- Sends carry an 8-128 character idempotency key in the request body, generated when you don't pass one. A retry never sends twice. `create_template()` and `disconnect()` are not retried.
+- `verify_webhook` handles `whatsapp.message.received`, `whatsapp.message.status`, `whatsapp.message.echo`, `whatsapp.connection.created` and `whatsapp.connection.deleted`. New `WhatsApp*Data` types describe their payloads; `WebhookEvent["data"]` includes them.
+- Typed dicts for every WhatsApp message, reply, template and connection shape are exported from `outboxstack`.
+
 ## 0.3.0
 
 Matches the Node.js SDK 0.6. Requires the matching API release for `message.suppressed` webhooks.

@@ -144,5 +144,138 @@ class WebhookTests(unittest.TestCase):
             verify_webhook(body, {}, self.secret)
 
 
+SENT = {"id": "wa_1", "status": "accepted", "providerId": "wamid.1"}
+TEMPLATE = {"to": "2348012345678", "templateName": "order_update", "language": "en_US", "optInConfirmed": True, "parameters": ["Ada"]}
+
+
+class WhatsAppTests(unittest.TestCase):
+    def test_send_template_puts_a_generated_key_in_the_body_and_retries_with_the_same_key(self):
+        t = FakeTransport((503, {"error": "busy"}), (202, SENT))
+        result = client(t).whatsapp.send_template(TEMPLATE)
+        self.assertEqual(result, SENT)
+        self.assertEqual(len(t.calls), 2)
+        first, second = t.calls
+        self.assertEqual((first["method"], first["url"]), ("POST", "https://outboxstack.app/v1/whatsapp/messages"))
+        key = first["body"]["idempotencyKey"]
+        self.assertEqual(len(key), 36)
+        self.assertEqual(first["body"], {**TEMPLATE, "idempotencyKey": key})
+        self.assertEqual(second["body"], first["body"])
+
+    def test_send_template_uses_the_callers_key_verbatim(self):
+        t = FakeTransport((202, SENT))
+        client(t).whatsapp.send_template(TEMPLATE, idempotency_key="order-1234")
+        self.assertEqual(t.calls[0]["body"]["idempotencyKey"], "order-1234")
+
+    def test_whatsapp_keys_are_8_to_128_characters(self):
+        t = FakeTransport()
+        for bad in ("short", "x" * 129):
+            with self.assertRaises(OutboxError):
+                client(t).whatsapp.send_template(TEMPLATE, idempotency_key=bad)
+        self.assertEqual(t.calls, [])
+
+    def test_send_reply_with_buttons(self):
+        t = FakeTransport((202, SENT))
+        reply = {"to": "2348012345678", "text": "Pick one", "replyTo": "wamid.in", "buttons": [{"id": "a", "title": "Yes"}, {"id": "b", "title": "No"}]}
+        client(t).whatsapp.send_reply(reply, idempotency_key="reply-0001")
+        call = t.calls[0]
+        self.assertEqual((call["method"], call["url"]), ("POST", "https://outboxstack.app/v1/whatsapp/replies"))
+        self.assertEqual(call["body"], {**reply, "idempotencyKey": "reply-0001"})
+
+    def test_opted_out_error_carries_the_code_and_the_key(self):
+        t = FakeTransport((403, {"error": "recipient opted out", "code": "recipient_opted_out"}))
+        with self.assertRaises(OutboxApiError) as caught:
+            client(t).whatsapp.send_template(TEMPLATE, idempotency_key="order-1234")
+        e = caught.exception
+        self.assertEqual((e.status, e.code, e.idempotency_key), (403, "recipient_opted_out", "order-1234"))
+        self.assertEqual(len(t.calls), 1)
+
+    def test_list_templates_page_normalises_the_cursor_and_null_templates(self):
+        t = FakeTransport((200, {"templates": None, "nextCursor": ""}), (200, {"templates": [{"id": "1"}], "nextCursor": "c1"}))
+        wa = client(t).whatsapp
+        self.assertEqual(wa.list_templates_page(), {"templates": [], "next": None})
+        self.assertEqual(wa.list_templates_page(phone_number_id="123456", after="c0"), {"templates": [{"id": "1"}], "next": "c1"})
+        self.assertEqual(t.calls[0]["url"], "https://outboxstack.app/v1/whatsapp/templates")
+        self.assertEqual(t.calls[1]["url"], "https://outboxstack.app/v1/whatsapp/templates?phoneNumberId=123456&after=c0")
+
+    def test_iter_templates_walks_pages_passing_after(self):
+        t = FakeTransport((200, {"templates": [{"id": "1"}, {"id": "2"}], "nextCursor": "c1"}), (200, {"templates": [{"id": "3"}], "nextCursor": ""}))
+        ids = [x["id"] for x in client(t).whatsapp.iter_templates(phone_number_id="123456")]
+        self.assertEqual(ids, ["1", "2", "3"])
+        self.assertEqual(t.calls[0]["url"], "https://outboxstack.app/v1/whatsapp/templates?phoneNumberId=123456")
+        self.assertEqual(t.calls[1]["url"], "https://outboxstack.app/v1/whatsapp/templates?phoneNumberId=123456&after=c1")
+
+    def test_list_templates_returns_the_first_page(self):
+        t = FakeTransport((200, {"templates": [{"id": "1"}], "nextCursor": "c1"}))
+        self.assertEqual(client(t).whatsapp.list_templates(), [{"id": "1"}])
+        self.assertEqual(len(t.calls), 1)
+
+    def test_disconnect_rejects_a_non_numeric_id_without_a_request(self):
+        t = FakeTransport()
+        for bad in ("../x", "12ab45", "123", ""):
+            with self.assertRaises(OutboxError):
+                client(t).whatsapp.disconnect(bad)
+        self.assertEqual(t.calls, [])
+
+    def test_disconnect_is_not_retried(self):
+        t = FakeTransport((503, {"error": "busy"}), (200, {"ok": True}))
+        with self.assertRaises(OutboxApiError):
+            client(t).whatsapp.disconnect("109876543210")
+        self.assertEqual(len(t.calls), 1)
+        self.assertEqual((t.calls[0]["method"], t.calls[0]["url"]), ("DELETE", "https://outboxstack.app/v1/whatsapp/connections/109876543210"))
+
+    def test_disconnect_returns_the_result(self):
+        result = {"ok": True, "disconnected": True, "phoneNumberId": "109876543210"}
+        self.assertEqual(client(FakeTransport((200, result))).whatsapp.disconnect("109876543210"), result)
+
+    def test_create_template_is_not_retried(self):
+        t = FakeTransport((503, {"error": "busy"}), (200, {"id": "1"}))
+        template = {"name": "order_update", "language": "en_US", "category": "UTILITY", "body": "Hi {{1}}"}
+        with self.assertRaises(OutboxApiError):
+            client(t).whatsapp.create_template(template, phone_number_id="123456")
+        self.assertEqual(len(t.calls), 1)
+        self.assertEqual((t.calls[0]["method"], t.calls[0]["url"]), ("POST", "https://outboxstack.app/v1/whatsapp/templates?phoneNumberId=123456"))
+        self.assertEqual(t.calls[0]["body"], template)
+
+    def test_get_connection_passes_the_number_in_the_query_and_unwraps(self):
+        connection = {"wabaId": "w1", "phoneNumberId": "123456", "displayPhoneNumber": "+234 801 234 5678"}
+        t = FakeTransport((200, {"connection": connection}), (200, {"connection": None}))
+        wa = client(t).whatsapp
+        self.assertEqual(wa.get_connection(phone_number_id="123456"), connection)
+        self.assertIsNone(wa.get_connection())
+        self.assertEqual(t.calls[0]["url"], "https://outboxstack.app/v1/whatsapp/connection?phoneNumberId=123456")
+        self.assertEqual(t.calls[1]["url"], "https://outboxstack.app/v1/whatsapp/connection")
+
+    def test_list_messages_and_connections_unwrap_their_arrays(self):
+        t = FakeTransport((200, {"messages": [{"id": "m1"}]}), (200, {"connections": [{"phoneNumberId": "123456"}]}))
+        wa = client(t).whatsapp
+        self.assertEqual(wa.list_messages(phone_number_id="123456"), [{"id": "m1"}])
+        self.assertEqual(wa.list_connections(), [{"phoneNumberId": "123456"}])
+        self.assertEqual(t.calls[0]["url"], "https://outboxstack.app/v1/whatsapp/messages?phoneNumberId=123456")
+        self.assertEqual(t.calls[1]["url"], "https://outboxstack.app/v1/whatsapp/connections")
+
+    def test_connect_puts_the_input_and_retries(self):
+        t = FakeTransport((503, {"error": "busy"}), (200, {"ok": True}))
+        body = {"wabaId": "w1", "phoneNumberId": "123456", "accessToken": "tok", "externalRef": "cust_1"}
+        self.assertEqual(client(t).whatsapp.connect(body), {"ok": True})
+        self.assertEqual(len(t.calls), 2)
+        self.assertEqual((t.calls[1]["method"], t.calls[1]["url"], t.calls[1]["body"]), ("PUT", "https://outboxstack.app/v1/whatsapp/connection", body))
+
+    def test_create_onboarding_link_posts_the_options(self):
+        link = {"token": "t", "url": "https://outboxstack.app/connect/t", "expiresAt": "2026-12-19T10:00:00Z"}
+        t = FakeTransport((200, link), (200, link))
+        wa = client(t).whatsapp
+        self.assertEqual(wa.create_onboarding_link({"externalRef": "cust_1", "expiresInMinutes": 30}), link)
+        wa.create_onboarding_link()
+        self.assertEqual((t.calls[0]["method"], t.calls[0]["url"]), ("POST", "https://outboxstack.app/v1/whatsapp/onboarding-links"))
+        self.assertEqual(t.calls[0]["body"], {"externalRef": "cust_1", "expiresInMinutes": 30})
+        self.assertEqual(t.calls[1]["body"], {})
+
+    def test_verify_webhook_returns_a_whatsapp_message_received_event(self):
+        body = b'{"type":"whatsapp.message.received","created_at":"2026-12-19T10:00:00Z","data":{"message_id":"wamid.in","from":"2348012345678","profile_name":"Ada","type":"text","text":"Hello","reply_id":"","timestamp":"1700000000","phone_number_id":"123456","waba_id":"w1"}}'
+        event = verify_webhook(body, WebhookTests().signed(body), WebhookTests.secret, now=1700000100)
+        self.assertEqual(event["type"], "whatsapp.message.received")
+        self.assertEqual((event["data"]["from"], event["data"]["text"], event["data"]["phone_number_id"]), ("2348012345678", "Hello", "123456"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -14,9 +14,11 @@ import uuid
 from email.utils import parsedate_to_datetime
 from typing import Any, Callable, Dict, Iterator, List, Literal, Mapping, Optional, Tuple, TypedDict
 
+from ._util import _query
 from .errors import OutboxApiError, OutboxConnectionError, OutboxError
+from .whatsapp import WhatsApp
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 DEFAULT_BASE_URL = "https://outboxstack.app"
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
@@ -121,11 +123,6 @@ def _check_email(email: Any) -> None:
         raise OutboxError("A valid email address is required")
 
 
-def _query(params: Dict[str, Any]) -> str:
-    q = {k: v for k, v in params.items() if v is not None and v != ""}
-    return "?" + urllib.parse.urlencode(q) if q else ""
-
-
 def _encode(message: Dict[str, Any]) -> Dict[str, Any]:
     """Base64-encodes attachment content given as bytes."""
     attachments = message.get("attachments")
@@ -157,6 +154,7 @@ class Outbox:
 
     Requests that can't cause a duplicate send are retried with backoff (see ``max_retries``).
     Every send carries an idempotency key, generated when you don't pass one, so a retry never sends twice.
+    WhatsApp lives under ``outbox.whatsapp``.
     """
 
     def __init__(
@@ -188,6 +186,7 @@ class Outbox:
         self._max_retries = max_retries
         self._transport = transport or _urllib_transport
         self._sleep = sleep
+        self.whatsapp = WhatsApp(self._request)
 
     def send(self, message: Dict[str, Any], *, idempotency_key: Optional[str] = None) -> Dict[str, Any]:
         """Accepts a message into the queue. Accepted is not delivered: track it with get_message() or webhooks.

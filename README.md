@@ -1,6 +1,6 @@
 # outboxstack
 
-Python client for [Outbox Stack](https://outboxstack.app) email. Python 3.9+, no dependencies.
+Python client for [Outbox Stack](https://outboxstack.app) email and WhatsApp. Python 3.9+, no dependencies.
 
 ```sh
 pip install outboxstack
@@ -69,6 +69,71 @@ for s in outbox.iter_suppressions():
 ```
 
 An `unverified` suppression means Amazon's pre-send check judged the address very unlikely to exist. Removing it also skips that check for the address from then on.
+
+## WhatsApp
+
+WhatsApp lives under `outbox.whatsapp`. It uses the same API key, retries and errors as email.
+
+**Send a template.** Templates are the only way to start a conversation. `optInConfirmed` must be `True`: you confirm the person agreed to get WhatsApp messages from you.
+
+```python
+result = outbox.whatsapp.send_template({
+    "to": "2348012345678",            # digits, international format, no +
+    "templateName": "order_update",
+    "language": "en_US",
+    "optInConfirmed": True,
+    "parameters": ["Ada", "#1042"],   # fill {{1}}, {{2}} in the body
+}, idempotency_key=f"order-update:{order.id}")
+
+result["id"]  # track it with list_messages() or the whatsapp.message.status webhook
+```
+
+The key goes in the request body, is 8-128 characters, and is generated when you don't pass one. A retry with the same key never sends twice. If the person replied STOP, the call raises `OutboxApiError` with `code == "recipient_opted_out"`.
+
+**Reply with buttons.** Free-form replies only work within 24 hours of the person's last message to you. Set `replyTo` to the `message_id` from the `whatsapp.message.received` event to quote it.
+
+```python
+outbox.whatsapp.send_reply({
+    "to": event["data"]["from"],
+    "replyTo": event["data"]["message_id"],
+    "text": "Was your order delivered?",
+    "buttons": [{"id": "yes", "title": "Yes"}, {"id": "no", "title": "No"}],   # 1-3 buttons, or "list" for a menu
+})
+```
+
+**Connect a customer's number.** If you run WhatsApp for many businesses, create an onboarding link per customer and send them the `url`. They connect their own number with their own Meta account.
+
+```python
+link = outbox.whatsapp.create_onboarding_link({"externalRef": "customer_42", "label": "Acme Foods"})
+send_to_customer(link["url"])   # expires in 60 minutes by default
+```
+
+When they finish, you get a `whatsapp.connection.created` webhook with your `externalRef`:
+
+```python
+event = verify_webhook(request.get_data(), request.headers, os.environ["OUTBOX_WEBHOOK_SECRET"])
+if event["type"] == "whatsapp.connection.created":
+    save_number(event["data"]["external_ref"], event["data"]["phone_number_id"])
+```
+
+Use `connect()` only when you already hold a Meta system-user token for the number.
+
+**Pick a number.** With one connected number you can leave `phone_number_id` out. With several, pass it as `phoneNumberId` in the message, or as `phone_number_id=` to the other methods. Without it the API answers 400.
+
+**Templates.**
+
+```python
+for t in outbox.whatsapp.iter_templates():
+    print(t["name"], t["language"], t["status"])    # send only APPROVED ones
+
+outbox.whatsapp.create_template({"name": "order_update", "language": "en_US", "category": "UTILITY", "body": "Hi {{1}}, order {{2}} shipped.", "examples": ["Ada", "#1042"]})
+```
+
+`list_templates_page()` returns `{"templates": [...], "next": ...}`; pass `next` back as `after` until it is `None`. `create_template()` and `disconnect()` are not retried automatically: a retry could create a duplicate or report `not_found`.
+
+Also: `list_messages()`, `list_connections()`, `get_connection()` and `disconnect(phone_number_id)`.
+
+The WhatsApp webhook events are `whatsapp.message.received`, `whatsapp.message.status`, `whatsapp.message.echo`, `whatsapp.connection.created` and `whatsapp.connection.deleted`. The same `verify_webhook` checks them. The `WhatsApp*Data` types describe each payload.
 
 ## Errors
 

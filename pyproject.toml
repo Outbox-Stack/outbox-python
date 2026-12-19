@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "outboxstack"
-version = "0.3.0"
-description = "Outbox Stack email SDK for Python: send, track and verify webhooks"
+version = "0.4.0"
+description = "Outbox Stack SDK for Python: send email and WhatsApp messages, track delivery and verify webhooks"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.9"
 authors = [{ name = "Outbox Stack", email = "support@outboxstack.app" }]
-keywords = ["email", "transactional email", "smtp", "outbox stack", "nigeria"]
+keywords = ["email", "transactional email", "smtp", "outbox stack", "nigeria", "whatsapp", "whatsapp business api"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Operating System :: OS Independent",

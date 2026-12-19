@@ -39,12 +39,105 @@ class ContactEventData(TypedDict, total=False):
     list_id: str
 
 
+#: The `data` of whatsapp.message.received: someone messaged a connected number.
+#: `type` is text, button, interactive, image, document, audio, video and so on. `timestamp` is unix seconds as a
+#: string. `reply_id` is the id of the message they replied to, "" if none. `interactive_*` appear when they tapped a
+#: button or list row; `media_id`, `mime_type`, `caption` and `filename` when they sent media.
+#: Built with the functional syntax because the `from` key is a Python keyword.
+WhatsAppMessageReceivedData = TypedDict(
+    "WhatsAppMessageReceivedData",
+    {
+        "message_id": str,
+        "from": str,
+        "profile_name": str,
+        "type": str,
+        "text": str,
+        "reply_id": str,
+        "timestamp": str,
+        "phone_number_id": str,
+        "waba_id": str,
+        "external_ref": str,
+        "interactive_type": Literal["button_reply", "list_reply"],
+        "interactive_id": str,
+        "interactive_description": str,
+        "media_id": str,
+        "mime_type": str,
+        "caption": str,
+        "filename": str,
+    },
+    total=False,
+)
+
+
+class WhatsAppMessageStatusData(TypedDict, total=False):
+    """The `data` of whatsapp.message.status. `message_id` is Meta's id and matches `providerId` from a send.
+    `status` is sent, delivered, read or failed; `error_code` is "" when there is none."""
+
+    message_id: str
+    status: Literal["sent", "delivered", "read", "failed"]
+    error_code: str
+    waba_id: str
+    phone_number_id: str
+    recipient: str
+    timestamp: str
+    external_ref: str
+
+
+#: The `data` of whatsapp.message.echo: the business replied from the WhatsApp Business app on a coexistence number.
+WhatsAppMessageEchoData = TypedDict(
+    "WhatsAppMessageEchoData",
+    {
+        "message_id": str,
+        "from": str,
+        "to": str,
+        "type": str,
+        "text": str,
+        "timestamp": str,
+        "phone_number_id": str,
+        "waba_id": str,
+        "external_ref": str,
+        "media_id": str,
+        "mime_type": str,
+        "caption": str,
+        "filename": str,
+    },
+    total=False,
+)
+
+
+class WhatsAppConnectionCreatedData(TypedDict):
+    waba_id: str
+    phone_number_id: str
+    display_phone_number: str
+    external_ref: str
+    label: str
+    coexistence: bool
+
+
+class WhatsAppConnectionDeletedData(TypedDict):
+    waba_id: str
+    phone_number_id: str
+    external_ref: str
+
+
 class WebhookEvent(TypedDict):
-    """`type` is a message.* or contact.* event; `data` is MessageEventData or ContactEventData to match."""
+    """`type` is a message.*, contact.* or whatsapp.* event; `data` matches it.
+
+    The WhatsApp types are whatsapp.message.received, whatsapp.message.status, whatsapp.message.echo,
+    whatsapp.connection.created and whatsapp.connection.deleted.
+    """
 
     type: str
     created_at: str
-    data: Union[MessageEventData, ContactEventData]
+    data: Union[
+        MessageEventData,
+        ContactEventData,
+        WhatsAppMessageReceivedData,
+        WhatsAppMessageStatusData,
+        WhatsAppMessageEchoData,
+        WhatsAppConnectionCreatedData,
+        WhatsAppConnectionDeletedData,
+    ]
 
 
 def _header(headers: Mapping[str, Any], name: str) -> Optional[str]:
