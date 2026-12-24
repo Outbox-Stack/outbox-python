@@ -39,6 +39,71 @@ class ContactEventData(TypedDict, total=False):
     list_id: str
 
 
+class EmailAddress(TypedDict):
+    address: str
+    name: str
+
+
+class EmailHeader(TypedDict):
+    name: str
+    value: str
+
+
+class _EmailAutoReplyBase(TypedDict):
+    detected: bool
+
+
+class EmailAutoReply(_EmailAutoReplyBase, total=False):
+    """`reason` is present only when `detected` is True."""
+
+    reason: Literal["auto_submitted", "x_autoreply", "ms_auto_response", "precedence", "bounce", "mailing_list"]
+
+
+class EmailVerdicts(TypedDict):
+    """SES checks: PASS, FAIL, GRAY or PROCESSING_FAILED; "" or None when there is none."""
+
+    spam: Optional[str]
+    virus: Optional[str]
+    spf: Optional[str]
+    dkim: Optional[str]
+    dmarc: Optional[str]
+
+
+class EmailAttachment(TypedDict):
+    """Metadata only. Attachment contents are never forwarded."""
+
+    filename: str
+    content_type: str
+    size: int
+
+
+#: The `data` of email.received: mail arrived on one of your receiving hostnames. `to` holds only the
+#: recipients on that hostname. `text` and `html` are cut at 256 KB (`truncated`); `html` is unsanitized.
+#: Built with the functional syntax because the `from` key is a Python keyword.
+EmailReceivedData = TypedDict(
+    "EmailReceivedData",
+    {
+        "inbound_id": str,
+        "received_at": str,
+        "from": EmailAddress,
+        "to": List[str],
+        "cc": List[str],
+        "reply_to": List[str],
+        "subject": str,
+        "text": str,
+        "html": str,
+        "headers": List[EmailHeader],
+        "header_message_id": str,
+        "in_reply_to": str,
+        "references": List[str],
+        "auto_reply": EmailAutoReply,
+        "verdicts": EmailVerdicts,
+        "attachments": List[EmailAttachment],
+        "truncated": bool,
+    },
+)
+
+
 #: The `data` of whatsapp.message.received: someone messaged a connected number.
 #: `type` is text, button, interactive, image, document, audio, video and so on. `timestamp` is unix seconds as a
 #: string. `reply_id` is the id of the message they replied to, "" if none. `interactive_*` appear when they tapped a
@@ -121,7 +186,7 @@ class WhatsAppConnectionDeletedData(TypedDict):
 
 
 class WebhookEvent(TypedDict):
-    """`type` is a message.*, contact.* or whatsapp.* event; `data` matches it.
+    """`type` is a message.*, contact.*, email.received or whatsapp.* event; `data` matches it.
 
     The WhatsApp types are whatsapp.message.received, whatsapp.message.status, whatsapp.message.echo,
     whatsapp.connection.created and whatsapp.connection.deleted.
@@ -132,6 +197,7 @@ class WebhookEvent(TypedDict):
     data: Union[
         MessageEventData,
         ContactEventData,
+        EmailReceivedData,
         WhatsAppMessageReceivedData,
         WhatsAppMessageStatusData,
         WhatsAppMessageEchoData,

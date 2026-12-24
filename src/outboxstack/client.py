@@ -18,7 +18,7 @@ from ._util import _query
 from .errors import OutboxApiError, OutboxConnectionError, OutboxError
 from .whatsapp import WhatsApp
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 DEFAULT_BASE_URL = "https://outboxstack.app"
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 

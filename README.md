@@ -168,6 +168,32 @@ def outbox_hook():
 
 Events can arrive more than once: deduplicate on the `webhook-id` header. See [the event reference](https://outboxstack.app/docs/#events).
 
+### Incoming email
+
+`email.received` carries the mail that arrived on your receiving hostname. Give each conversation its own reply address (such as `r-abc123@reply.example.com`) and read the token back from `to`:
+
+```python
+from typing import cast
+from outboxstack import EmailReceivedData, verify_webhook, WebhookVerificationError
+
+@app.post("/hooks/inbound")
+def inbound_hook():
+    try:
+        event = verify_webhook(request.get_data(), request.headers, os.environ["OUTBOX_WEBHOOK_SECRET"])
+    except WebhookVerificationError:
+        return "", 400
+    if event["type"] != "email.received":
+        return "", 200
+    mail = cast(EmailReceivedData, event["data"])
+    # Never answer an auto-reply or a bounce, or two systems can mail each other forever.
+    if not mail["auto_reply"]["detected"] and mail["to"]:
+        token = mail["to"][0].split("@")[0]
+        save_reply(token, mail["from"]["address"], mail["text"])
+    return "", 200
+```
+
+Anyone can write to your hostname, so check that the token exists. `mail["html"]` is exactly what the sender wrote: sanitize it before you show it. An event can be larger than 512 KB, so raise your framework's request size limit if it is lower.
+
 ## Licence
 
 MIT

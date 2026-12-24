@@ -6,6 +6,8 @@ import unittest
 
 from outboxstack import Outbox, OutboxApiError, OutboxConnectionError, OutboxError, WebhookVerificationError, verify_webhook
 
+import utils.transport
+import utils.session
 MESSAGE_ID = "550e8400-e29b-41d4-a716-446655440000"
 
 
@@ -133,6 +135,14 @@ class WebhookTests(unittest.TestCase):
         body = b'{"type":"message.suppressed","created_at":"2026-11-24T10:00:00Z","data":{"to":"a@b.co","reason":"unverified","description":"Not sent."}}'
         event = verify_webhook(body, self.signed(body), self.secret, now=1700000100)
         self.assertEqual((event["type"], event["data"]["reason"], event["data"]["description"]), ("message.suppressed", "unverified", "Not sent."))
+
+    def test_email_received_event_carries_the_mail(self):
+        body = rb'{"type":"email.received","created_at":"2026-12-24T10:00:00Z","data":{"inbound_id":"0b7c2f0e-6a57-4a2e-9a43-1d0f1f6f8a11","received_at":"2026-12-24T10:00:00Z","from":{"address":"ada@example.com","name":"Ada"},"to":["r-abc@reply.example.com"],"cc":[],"reply_to":[],"subject":"Re: Invoice 104","text":"Paid today.","html":"","headers":[{"name":"From","value":"Ada \u003cada@example.com\u003e"},{"name":"To","value":"r-abc@reply.example.com"},{"name":"Subject","value":"Re: Invoice 104"},{"name":"Message-Id","value":"\u003cm2@example.com\u003e"},{"name":"In-Reply-To","value":"\u003cm1@example.com\u003e"},{"name":"References","value":"\u003cm1@example.com\u003e"},{"name":"Content-Type","value":"multipart/mixed; boundary=b"}],"header_message_id":"\u003cm2@example.com\u003e","in_reply_to":"\u003cm1@example.com\u003e","references":["\u003cm1@example.com\u003e"],"auto_reply":{"detected":false},"verdicts":{"spam":"PASS","virus":"PASS","spf":"PASS","dkim":"GRAY","dmarc":""},"attachments":[{"filename":"receipt.pdf","content_type":"application/pdf","size":3}],"truncated":false}}'
+        event = verify_webhook(body, self.signed(body), self.secret, now=1700000100)
+        data = event["data"]
+        self.assertEqual(event["type"], "email.received")
+        self.assertEqual((data["from"], data["to"], data["auto_reply"], data["header_message_id"]), ({"address": "ada@example.com", "name": "Ada"}, ["r-abc@reply.example.com"], {"detected": False}, "<m2@example.com>"))
+        self.assertEqual(data["attachments"], [{"filename": "receipt.pdf", "content_type": "application/pdf", "size": 3}])
 
     def test_rejects_tampering_old_timestamps_and_missing_headers(self):
         body = b'{"type":"message.sent"}'
