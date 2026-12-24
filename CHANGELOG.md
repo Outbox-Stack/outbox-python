@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- `verify_webhook` types `email.received` (mail arrived on one of your receiving hostnames). New `EmailReceivedData`, `EmailAddress`, `EmailAttachment`, `EmailAutoReply`, `EmailHeader` and `EmailVerdicts` types; `WebhookEvent["data"]` includes `EmailReceivedData`.
+
 ## 0.4.0
 
 Adds WhatsApp. This release also includes everything in 0.3.0, which was never published to PyPI.

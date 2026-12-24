@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "outboxstack"
-version = "0.4.0"
+version = "0.5.0"
 description = "Outbox Stack SDK for Python: send email and WhatsApp messages, track delivery and verify webhooks"
 readme = "README.md"
 license = "MIT"
